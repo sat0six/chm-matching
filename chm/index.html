@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CHMお家マッチング｜物件情報交換所</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;600;700&family=Noto+Sans+JP:wght@300;400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- PASSWORD GATE -->
+<div id="pw-gate">
+  <div class="pw-box">
+    <div class="pw-logo">CHM</div>
+    <div class="pw-title">お家マッチング</div>
+    <div class="pw-sub">PROPERTY MATCHING SYSTEM</div>
+    <input class="pw-input" type="password" id="pw-input" placeholder="パスワード" maxlength="30">
+    <button class="pw-btn" onclick="checkPassword()">ログイン</button>
+    <div class="pw-error" id="pw-error">パスワードが違います</div>
+    <div class="pw-hint">担当者にパスワードをお問い合わせください</div>
+  </div>
+</div>
+
+<!-- HEADER -->
+<header>
+  <div class="header-inner">
+    <div class="logo">
+      <div class="logo-mark">CHM</div>
+      <div>
+        <div class="logo-text">お家マッチング</div>
+        <div class="logo-sub">物件情報交換所</div>
+      </div>
+    </div>
+    <nav id="main-nav">
+      <button class="active" onclick="showSection('matching',this);closeNav()">マッチング</button>
+      <button onclick="showSection('buyers',this);closeNav()">買主リスト <span class="nav-badge zero" id="nav-badge-buyers">0</span></button>
+      <button onclick="showSection('sellers',this);closeNav()">売主リスト <span class="nav-badge zero" id="nav-badge-sellers">0</span></button>
+      <button onclick="showSection('deals',this);closeNav()">成約リスト <span class="nav-badge zero" id="nav-badge-deals">0</span></button>
+      <button onclick="showSection('settings',this);closeNav()">⚙ 設定</button>
+    </nav>
+    <button class="hamburger" id="hamburger" onclick="toggleNav()" aria-label="メニュー">
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<!-- SYNC BANNER -->
+<div class="sync-banner">
+  <div class="sync-inner">
+    <!-- Excel（PC表示のみ） -->
+    <div class="sync-section sync-excel-section">
+      <span class="sync-label">📊 EXCEL</span>
+      <label class="upload-drop-zone" id="drop-zone" ondragover="handleDragOver(event)" ondrop="handleDrop(event)">
+        <input type="file" id="excel-input" accept=".xlsx,.xls" onchange="handleFileSelect(event)">
+        <span>📂</span>
+        <span id="upload-text">ファイル選択 / ドロップ</span>
+      </label>
+      <div class="upload-status" id="upload-status">待機中</div>
+    </div>
+
+    <div class="sync-divider"></div>
+
+    <!-- Google Sheets -->
+    <div class="sync-section">
+      <span class="sync-label">🔗 SHEETS</span>
+      <button class="sheets-sync-btn" id="sheets-sync-btn" onclick="syncFromGAS()" title="Google スプレッドシートからデータを取得">
+        <span id="sheets-sync-icon">↻</span> 今すぐ同期
+      </button>
+      <div class="sheets-status" id="sheets-status">未設定</div>
+    </div>
+
+    <div class="sync-section" style="gap:5px;">
+      <span id="polling-indicator" style="display:none;align-items:center;gap:5px;font-size:11px;color:rgba(255,255,255,0.55);">
+        <span class="sync-pulse"></span> 自動同期中
+      </span>
+    </div>
+
+    <div class="automatch-wrap">
+      <span class="toggle-label">自動マッチング</span>
+      <label class="toggle">
+        <input type="checkbox" id="auto-match-toggle" checked>
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+  </div>
+</div>
+
+<!-- STATS BAR -->
+<div class="stats-bar">
+  <div class="stats-inner">
+    <div class="stat-item">
+      <div class="stat-dot buy"></div>
+      <div><div class="stat-val" id="stat-buyers">0</div><div class="stat-label">買いニーズ</div></div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-dot sell"></div>
+      <div><div class="stat-val" id="stat-sellers">0</div><div class="stat-label">売り物件</div></div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-dot match"></div>
+      <div><div class="stat-val" id="stat-matches">—</div><div class="stat-label">マッチ候補</div></div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-dot" style="background:#06C755;"></div>
+      <div><div class="stat-val" id="stat-notified">0</div><div class="stat-label">通知送信済</div></div>
+    </div>
+    <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="match-btn" onclick="openAddModal('buyer')">＋ 買いニーズ登録</button>
+      <button class="match-btn secondary" onclick="openAddModal('seller')">＋ 売り物件登録</button>
+    </div>
+  </div>
+</div>
+
+<div class="main-wrap">
+
+<!-- MATCHING -->
+<div id="sec-matching" class="section active">
+  <div class="section-head">
+    <div>
+      <h2>自動マッチング</h2>
+      <p>買いニーズと売り物件を物件種別・エリア・価格帯で照合します</p>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;" id="match-bulk-actions">
+      <button class="match-btn line-btn" onclick="sendHighScoreLineNotifications()" style="font-size:12px;">💬 LINE一括通知</button>
+      <button class="match-btn" onclick="sendHighScoreNotifications()" style="font-size:12px;">📧 メール一括通知</button>
+    </div>
+  </div>
+
+  <!-- 3タブ切替 -->
+  <div class="match-tab-bar">
+    <button id="tab-all"    class="match-tab active" onclick="switchMatchMode('all')">🔍 全体マッチング</button>
+    <button id="tab-buyer"  class="match-tab"        onclick="switchMatchMode('buyer')">👤 買主指定</button>
+    <button id="tab-seller" class="match-tab"        onclick="switchMatchMode('seller')">🏢 物件指定</button>
+  </div>
+
+  <!-- ① 全体マッチング コントロール -->
+  <div id="ctrl-all" class="match-controls">
+    <label>物件種別</label>
+    <select id="filter-type">
+      <option value="">すべて</option>
+      <option value="土地">土地</option>
+      <option value="一棟マンション">一棟マンション</option>
+      <option value="収益">収益物件</option>
+      <option value="ホテル">ホテル</option>
+      <option value="建物">建物・ビル</option>
+      <option value="戸建">戸建</option>
+    </select>
+    <label>エリア絞り込み</label>
+    <input type="text" id="filter-area" placeholder="例: 大阪市、豊中市">
+    <label>通知スコア閾値</label>
+    <div class="score-threshold">
+      <input type="range" min="30" max="90" value="80" id="score-threshold" oninput="document.getElementById('threshold-val').textContent=this.value">
+      <span id="threshold-val">80</span>点以上
+    </div>
+    <button class="match-btn" onclick="runMatching()">🔍 マッチング実行</button>
+    <button class="match-btn secondary" onclick="resetMatching()">リセット</button>
+  </div>
+
+  <!-- ② 買主指定マッチング コントロール -->
+  <div id="ctrl-buyer" class="match-controls" style="display:none;flex-direction:column;align-items:stretch;gap:1rem;">
+    <!-- 買主選択行 -->
+    <div style="display:flex;align-items:center;gap:0.8rem;flex-wrap:wrap;">
+      <label style="white-space:nowrap;">👤 買主を選択</label>
+      <select id="buyer-select" class="pin-select" onchange="onBuyerSelectChange()">
+        <option value="">── 買主を選んでください ──</option>
+      </select>
+      <button class="match-btn" id="buyer-match-btn" disabled onclick="runPinnedMatch()">🔍 マッチング実行</button>
+    </div>
+    <!-- 選択中プレビュー -->
+    <div id="buyer-preview" class="pin-preview" style="display:none;">
+      <div class="pin-preview-title">📋 選択中の買主ニーズ</div>
+      <div id="buyer-preview-body" class="pin-preview-grid"></div>
+    </div>
+    <!-- 売主側フィルター -->
+    <div class="pin-filter-row">
+      <span class="pin-filter-label">🏢 売主側フィルター（任意）</span>
+      <div style="display:flex;gap:0.8rem;flex-wrap:wrap;align-items:center;margin-top:0.6rem;">
+        <div>
+          <div class="pin-filter-sublabel">物件種別</div>
+          <select id="bm-type" class="match-controls select" style="border:1px solid var(--gray-200);border-radius:6px;padding:7px 12px;font-family:'Noto Sans JP',sans-serif;font-size:13px;background:var(--gray-100);outline:none;">
+            <option value="">すべて</option>
+            <option value="土地">土地</option><option value="一棟マンション">一棟マンション</option>
+            <option value="収益">収益物件</option><option value="ホテル">ホテル</option>
+            <option value="建物">建物・ビル</option><option value="戸建">戸建</option>
+          </select>
+        </div>
+        <div>
+          <div class="pin-filter-sublabel">エリア</div>
+          <input type="text" id="bm-area" placeholder="例: 大阪市" style="border:1px solid var(--gray-200);border-radius:6px;padding:7px 12px;font-family:'Noto Sans JP',sans-serif;font-size:13px;background:var(--gray-100);outline:none;min-width:140px;">
+        </div>
+        <div>
+          <div class="pin-filter-sublabel">スコア閾値</div>
+          <div class="score-threshold">
+            <input type="range" min="0" max="90" value="20" id="bm-threshold" oninput="document.getElementById('bm-tval').textContent=this.value">
+            <span id="bm-tval">20</span>点以上
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ③ 売主（物件）指定マッチング コントロール -->
+  <div id="ctrl-seller" class="match-controls" style="display:none;flex-direction:column;align-items:stretch;gap:1rem;">
+    <!-- 物件選択行 -->
+    <div style="display:flex;align-items:center;gap:0.8rem;flex-wrap:wrap;">
+      <label style="white-space:nowrap;">🏢 物件を選択</label>
+      <select id="seller-select" class="pin-select" onchange="onSellerSelectChange()">
+        <option value="">── 物件を選んでください ──</option>
+      </select>
+      <button class="match-btn" id="seller-match-btn" disabled onclick="runPinnedMatch()">🔍 マッチング実行</button>
+    </div>
+    <!-- 選択中プレビュー -->
+    <div id="seller-preview" class="pin-preview" style="display:none;">
+      <div class="pin-preview-title">📋 選択中の売り物件</div>
+      <div id="seller-preview-body" class="pin-preview-grid"></div>
+    </div>
+    <!-- 買主側フィルター -->
+    <div class="pin-filter-row">
+      <span class="pin-filter-label">👤 買主側フィルター（任意）</span>
+      <div style="display:flex;gap:0.8rem;flex-wrap:wrap;align-items:center;margin-top:0.6rem;">
+        <div>
+          <div class="pin-filter-sublabel">物件種別</div>
+          <select id="sm-type" style="border:1px solid var(--gray-200);border-radius:6px;padding:7px 12px;font-family:'Noto Sans JP',sans-serif;font-size:13px;background:var(--gray-100);outline:none;">
+            <option value="">すべて</option>
+            <option value="土地">土地</option><option value="一棟マンション">一棟マンション</option>
+            <option value="収益">収益物件</option><option value="ホテル">ホテル</option>
+            <option value="建物">建物・ビル</option><option value="戸建">戸建</option>
+          </select>
+        </div>
+        <div>
+          <div class="pin-filter-sublabel">エリア</div>
+          <input type="text" id="sm-area" placeholder="例: 大阪市" style="border:1px solid var(--gray-200);border-radius:6px;padding:7px 12px;font-family:'Noto Sans JP',sans-serif;font-size:13px;background:var(--gray-100);outline:none;min-width:140px;">
+        </div>
+        <div>
+          <div class="pin-filter-sublabel">スコア閾値</div>
+          <div class="score-threshold">
+            <input type="range" min="0" max="90" value="20" id="sm-threshold" oninput="document.getElementById('sm-tval').textContent=this.value">
+            <span id="sm-tval">20</span>点以上
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 結果エリア（3モード共通） -->
+  <div id="match-results">
+    <div class="empty-state">
+      <div class="empty-icon">🏢</div>
+      <p>「マッチング実行」ボタンを押すか<br>データを同期すると照合結果が表示されます</p>
+    </div>
+  </div>
+</div>
+
+<!-- BUYERS -->
+<div id="sec-buyers" class="section">
+  <div class="section-head">
+    <div><h2>買主ニーズリスト</h2><p>登録されている買いニーズ一覧</p></div>
+    <button class="match-btn secondary" onclick="exportToExcel('buyer')" style="font-size:12px;">📥 Excel出力</button>
+  </div>
+  <div class="table-controls">
+    <input type="text" class="search-input" id="buyer-search" placeholder="氏名・会社・エリアで検索" oninput="filterTable('buyer')">
+    <select class="filter-select" id="buyer-type-filter" onchange="filterTable('buyer')">
+      <option value="">種別：すべて</option>
+      <option value="土地">土地</option>
+      <option value="マンション">マンション</option>
+      <option value="収益">収益物件</option>
+      <option value="ホテル">ホテル</option>
+      <option value="建物">建物</option>
+    </select>
+    <span class="count-badge" id="buyer-count">0件</span>
+  </div>
+  <div class="table-scroll-wrap">
+  <table class="data-table">
+    <thead><tr>
+      <th class="sortable" data-mode="buyer" data-col="name" onclick="sortTable('buyer','name')">氏名 / 会社 <span class="sort-arrow" id="ba-name">⇅</span></th>
+      <th>連絡先</th>
+      <th class="sortable" data-mode="buyer" data-col="area" onclick="sortTable('buyer','area')">希望エリア <span class="sort-arrow" id="ba-area">⇅</span></th>
+      <th class="sortable" data-mode="buyer" data-col="budget" onclick="sortTable('buyer','budget')">予算 <span class="sort-arrow" id="ba-budget">⇅</span></th>
+      <th class="sortable" data-mode="buyer" data-col="type" onclick="sortTable('buyer','type')">物件種別 <span class="sort-arrow" id="ba-type">⇅</span></th>
+      <th>希望面積 / 条件</th>
+    </tr></thead>
+    <tbody id="buyer-table-body"></tbody>
+  </table>
+  </div>
+</div>
+
+<!-- SELLERS -->
+<div id="sec-sellers" class="section">
+  <div class="section-head">
+    <div><h2>売り物件リスト</h2><p>登録されている売り物件一覧</p></div>
+    <button class="match-btn secondary" onclick="exportToExcel('seller')" style="font-size:12px;">📥 Excel出力</button>
+  </div>
+  <div class="table-controls">
+    <input type="text" class="search-input" id="seller-search" placeholder="物件名・所在地・会社で検索" oninput="filterTable('seller')">
+    <select class="filter-select" id="seller-type-filter" onchange="filterTable('seller')">
+      <option value="">種別：すべて</option>
+      <option value="土地">土地</option>
+      <option value="マンション">マンション</option>
+      <option value="収益">収益物件</option>
+      <option value="建物">建物</option>
+      <option value="戸建">戸建</option>
+    </select>
+    <span class="count-badge" id="seller-count">0件</span>
+  </div>
+  <div class="table-scroll-wrap">
+  <table class="data-table">
+    <thead><tr>
+      <th class="sortable" data-mode="seller" data-col="company" onclick="sortTable('seller','company')">登録者 / 会社 <span class="sort-arrow" id="sa-company">⇅</span></th>
+      <th class="sortable" data-mode="seller" data-col="type" onclick="sortTable('seller','type')">物件種別 <span class="sort-arrow" id="sa-type">⇅</span></th>
+      <th class="sortable" data-mode="seller" data-col="propName" onclick="sortTable('seller','propName')">物件名 / 所在地 <span class="sort-arrow" id="sa-propName">⇅</span></th>
+      <th class="sortable" data-mode="seller" data-col="price" onclick="sortTable('seller','price')">価格 <span class="sort-arrow" id="sa-price">⇅</span></th>
+      <th>土地面積</th>
+      <th>建物面積</th>
+      <th class="sortable" data-mode="seller" data-col="built" onclick="sortTable('seller','built')">築年 <span class="sort-arrow" id="sa-built">⇅</span></th>
+      <th>備考</th>
+      <th>資料</th>
+    </tr></thead>
+    <tbody id="seller-table-body"></tbody>
+  </table>
+  </div>
+</div>
+
+<!-- DEALS -->
+<div id="sec-deals" class="section">
+  <div class="section-head">
+    <div><h2>成約リスト</h2><p>成立した取引の記録</p></div>
+    <button class="match-btn" onclick="openDealModal()">＋ 成約を記録</button>
+  </div>
+  <div id="deals-body">
+    <div class="empty-state"><div class="empty-icon">🤝</div><p>成約データはまだありません</p></div>
+  </div>
+</div>
+
+<!-- SETTINGS -->
+<div id="sec-settings" class="section">
+  <div class="section-head">
+    <div><h2>連携・通知 設定</h2><p>Google スプレッドシート連携・LINE通知・メール通知を設定します</p></div>
+  </div>
+
+  <!-- Google Sheets / GAS -->
+  <div class="config-panel blue" style="margin-bottom:1.5rem;">
+    <div class="config-title blue">🔗 Google スプレッドシート連携（Google Apps Script）</div>
+    <div class="config-grid-2" style="margin-bottom:0.8rem;">
+      <div>
+        <div class="config-label blue">GAS WEB APP URL</div>
+        <input type="text" id="cfg-gas-url" class="config-input" placeholder="https://script.google.com/macros/s/xxxx/exec" oninput="gasCfg.webAppUrl=this.value.trim()">
+      </div>
+      <div>
+        <div class="config-label blue">自動同期間隔（分）</div>
+        <select id="cfg-polling" class="config-input" style="cursor:pointer;">
+          <option value="0">自動同期しない</option>
+          <option value="5" selected>5分ごと</option>
+          <option value="10">10分ごと</option>
+          <option value="30">30分ごと</option>
+          <option value="60">60分ごと</option>
+        </select>
+      </div>
+    </div>
+    <button class="collapsible-btn" onclick="toggleGuide()">📋 GASスクリプトの設定方法を見る ▾</button>
+    <div class="collapsible-content" id="gas-guide-content">
+      <p style="font-size:12px;color:var(--info);margin:0.6rem 0 0.4rem;">① スプレッドシートを開き「拡張機能 → Apps Script」を選択<br>② 以下のコードを全て貼り付けて保存 → 「デプロイ → 新しいデプロイ」→ 種類: ウェブアプリ → アクセス: <b>全員</b><br>③ 発行されたURLを上の「GAS WEB APP URL」に設定 → スクリプトプロパティに <code>LINE_CHANNEL_ACCESS_TOKEN</code> と <code>LINE_RECIPIENT_ID</code> を追加</p>
+      <div class="gas-guide">
+        <div class="gas-guide-head">
+          <span class="gas-guide-title">Code.gs — Google Apps Script</span>
+          <button class="gas-copy-btn" onclick="copyGasCode()">コピー</button>
+        </div>
+        <pre id="gas-code-block">// =====================================================
+//  JCI大阪不動産クラブ — GAS連携スクリプト (LINE Messaging API版)
+//  【スクリプトプロパティに設定する値】
+//    LINE_CHANNEL_ACCESS_TOKEN : チャンネルアクセストークン（長期）
+//    LINE_RECIPIENT_ID         : 送信先グループID（下記で自動取得）
+//    SCORE_THRESHOLD           : 通知スコア閾値（例: 60）
+// =====================================================
+
+function doGet(e) {
+  try {
+    const ss          = SpreadsheetApp.getActiveSpreadsheet();
+    const buyerSheet  = ss.getSheetByName('買主リスト');
+    const sellerSheet = ss.getSheetByName('売主リスト');
+    const buyers      = buyerSheet  ? parseSheet(buyerSheet,  'buyer')  : [];
+    const sellers     = sellerSheet ? parseSheet(sellerSheet, 'seller') : [];
+    return jsonOut({ buyers, sellers,
+      updated: Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy/MM/dd HH:mm:ss'),
+      counts: { buyers: buyers.length, sellers: sellers.length } });
+  } catch(err) { return jsonOut({ error: err.message }); }
+}
+
+function doPost(e) {
+  try {
+    const body = JSON.parse(e.postData.contents);
+    // LINEウェブフックイベント → グループIDを自動保存
+    if (body.events) { captureRecipientId(body.events); return jsonOut({ ok: true }); }
+    // HTMLからの通知リクエスト → LINE送信
+    if (body.message) return jsonOut(pushLineMessage(body.message));
+    return jsonOut({ error: '不明なリクエスト' });
+  } catch(err) { return jsonOut({ success: false, error: err.message }); }
+}
+
+// LINE Messaging API でプッシュ送信
+function pushLineMessage(text) {
+  const props = PropertiesService.getScriptProperties();
+  const token = props.getProperty('LINE_CHANNEL_ACCESS_TOKEN');
+  const toId  = props.getProperty('LINE_RECIPIENT_ID');
+  if (!token) return { success: false, error: 'LINE_CHANNEL_ACCESS_TOKEN未設定' };
+  if (!toId)  return { success: false, error: 'LINE_RECIPIENT_ID未設定（グループにボットを招待してメッセージを送ってください）' };
+  const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', {
+    method: 'post', contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + token },
+    payload: JSON.stringify({ to: toId, messages: [{ type: 'text', text: text }] }),
+    muteHttpExceptions: true
+  });
+  const status = res.getResponseCode();
+  return status === 200 ? { success: true } : { success: false, lineStatus: status, lineError: res.getContentText() };
+}
+
+// ウェブフックでグループIDを自動取得・保存
+function captureRecipientId(events) {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('LINE_RECIPIENT_ID')) return;
+  for (const ev of events) {
+    const id = ev.source && (ev.source.groupId || ev.source.roomId || ev.source.userId);
+    if (id) { props.setProperty('LINE_RECIPIENT_ID', id); break; }
+  }
+}
+
+// スプレッドシート変更時トリガー（トリガー登録: onSheetEdit / 変更時）
+function onSheetEdit() {
+  const props     = PropertiesService.getScriptProperties();
+  const threshold = parseInt(props.getProperty('SCORE_THRESHOLD') || '60');
+  if (!props.getProperty('LINE_CHANNEL_ACCESS_TOKEN')) return;
+  const ss      = SpreadsheetApp.getActiveSpreadsheet();
+  const buyers  = parseSheet(ss.getSheetByName('買主リスト'),  'buyer');
+  const sellers = parseSheet(ss.getSheetByName('売主リスト'), 'seller');
+  const highs   = [];
+  for (const b of buyers) for (const s of sellers) {
+    const sc = quickScore(b, s);
+    if (sc >= threshold) highs.push({ buyer: b, seller: s, score: sc });
+  }
+  if (!highs.length) return;
+  // 重複排除
+  const key      = 'sent_pairs_cache';
+  const sent     = new Set(JSON.parse(props.getProperty(key) || '[]'));
+  const newHighs = highs.filter(r => !sent.has(pairKey(r)));
+  if (!newHighs.length) return;
+  const msg = '【JCI大阪不動産クラブ】\n📊 スプレッドシート更新\n高スコアマッチング ' + newHighs.length + '件検出！\n\n' +
+    newHighs.slice(0,5).map(r => '●' + r.score + '点\n買主: ' + r.buyer.company +
+      '\nエリア: ' + r.buyer.area + '\n売主: ' + r.seller.company +
+      '\n物件: ' + r.seller.location + ' / ' + r.seller.price).join('\n\n') +
+    (newHighs.length > 5 ? '\n\n…他' + (newHighs.length - 5) + '件' : '');
+  pushLineMessage(msg);
+  newHighs.forEach(r => sent.add(pairKey(r)));
+  props.setProperty(key, JSON.stringify([...sent].slice(-500)));
+}
+
+function pairKey(r) {
+  return [r.buyer.company,r.buyer.area,r.buyer.type,r.seller.company,r.seller.location].join('|');
+}
+
+function parseSheet(sheet, mode) {
+  if (!sheet) return [];
+  const rows = sheet.getDataRange().getValues();
+  if (rows.length < 2) return [];
+
+  // ヘッダー行を自動検出（1〜3行目を候補として検索）
+  const fmt = v => !v && v !== 0 ? '' : v instanceof Date
+    ? Utilities.formatDate(v,'Asia/Tokyo','yyyy/MM/dd') : String(v).trim();
+  const KEY_BUYER  = ['日付','氏名','会社','連絡','エリア','予算','種別','面積','その他','備考','条件','希望'];
+  const KEY_SELLER = ['日付','氏名','会社','連絡','態様','種別','物件','所在','価格','土地','建物','築','その他','備考'];
+  const keys = mode === 'buyer' ? KEY_BUYER : KEY_SELLER;
+  let headerRow = 0;
+  let bestScore = 0;
+  for (let i = 0; i < Math.min(4, rows.length); i++) {
+    const score = rows[i].filter(h => keys.some(k => String(h).includes(k))).length;
+    if (score > bestScore) { bestScore = score; headerRow = i; }
+  }
+
+  const headers = rows[headerRow].map(h => String(h).trim());
+  const col = (...candidates) => {
+    for (const k of candidates) {
+      const idx = headers.findIndex(h => h.includes(k));
+      if (idx >= 0) return idx;
+    }
+    return -1;
+  };
+
+  const res = [];
+  if (mode === 'buyer') {
+    const cD=col('日付','Date'), cN=col('氏名','名前','Name'), cC=col('会社','Company'),
+          cT=col('連絡','電話','Tel','Mail'), cA=col('エリア','地域','Area','所在','場所'),
+          cB=col('予算','Budget','金額'), cTy=col('種別','種類','Type'),
+          cS=col('面積','坪','㎡','Size'), cNo=col('その他','備考','条件','Note','希望');
+    for (let i=headerRow+1; i<rows.length; i++) {
+      const r=rows[i];
+      const co=fmt(r[cC]), ar=fmt(cA>=0?r[cA]:''), nm=fmt(r[cN]);
+      if(!co && !ar && !nm) continue;
+      res.push({date:fmt(r[cD]),name:nm,company:co,
+        contact:fmt(cT>=0?r[cT]:''),area:ar,
+        budget:fmt(cB>=0?r[cB]:''),type:fmt(cTy>=0?r[cTy]:''),
+        size:fmt(cS>=0?r[cS]:''),note:fmt(cNo>=0?r[cNo]:'')});
+    }
+  } else {
+    const cD=col('日付','Date'), cN=col('氏名','名前','Name'), cC=col('会社','Company'),
+          cT=col('連絡','電話','Tel','Mail'), cR=col('態様','役割','Role'),
+          cTy=col('種別','種類','Type'), cP=col('物件名','物件','Property'),
+          cL=col('所在','住所','地','Location'), cPr=col('価格','売価','Price','金額'),
+          cLa=col('土地','地積','Land'), cBl=col('建物','延床','Building'),
+          cBu=col('築年','築','Built'), cNo=col('その他','備考','Note');
+    for (let i=headerRow+1; i<rows.length; i++) {
+      const r=rows[i];
+      const co=fmt(r[cC]), lo=fmt(cL>=0?r[cL]:''), nm=fmt(r[cN]);
+      if(!co && !lo && !nm) continue;
+      res.push({date:fmt(r[cD]),name:nm,company:co,
+        contact:fmt(cT>=0?r[cT]:''),role:fmt(cR>=0?r[cR]:''),
+        type:fmt(cTy>=0?r[cTy]:''),propName:fmt(cP>=0?r[cP]:''),
+        location:lo,price:fmt(cPr>=0?r[cPr]:''),
+        land:fmt(cLa>=0?r[cLa]:''),building:fmt(cBl>=0?r[cBl]:''),
+        built:fmt(cBu>=0?r[cBu]:''),note:fmt(cNo>=0?r[cNo]:'')});
+    }
+  }
+  return res;
+}
+
+function quickScore(b, s) {
+  let sc=0;
+  const bT=(b.type||'').toLowerCase(), sT=(s.type||'').toLowerCase();
+  if(bT&&sT&&(bT===sT||sT.includes(bT)||bT.includes(sT))) sc+=40;
+  const bA=(b.area||'').toLowerCase(), sL=(s.location||'').toLowerCase();
+  for(const w of bA.replace(/[・、。]/g,' ').split(/\s+/).filter(w=>w.length>1))
+    if(sL.includes(w)){sc+=30;break;}
+  if(sc<30&&bA.includes('大阪')&&sL.includes('大阪')) sc+=20;
+  if(bA.includes('日本全国')) sc+=15;
+  return sc;
+}
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- LINE Messaging API -->
+  <div class="config-panel green" style="margin-bottom:1.5rem;">
+    <div class="config-title green">💬 LINE通知設定（Messaging API）</div>
+
+    <!-- ステップ説明 -->
+    <div style="background:#fff;border:1px solid rgba(6,199,85,0.25);border-radius:8px;padding:1rem 1.2rem;margin-bottom:1rem;font-size:12px;line-height:1.9;color:var(--gray-800);">
+      <div style="font-weight:700;color:#05a847;margin-bottom:0.4rem;">📋 LINE Messaging API セットアップ手順</div>
+      <div><b>① LINE Developersコンソールへ</b>：<a href="https://developers.line.biz/console/" target="_blank" style="color:#06C755;font-weight:700;">developers.line.biz</a> にログイン</div>
+      <div><b>② プロバイダーを作成</b>：「プロバイダーを作成」→ 名前を入力</div>
+      <div><b>③ チャンネルを作成</b>：「チャンネル作成」→「Messaging API」→ 必要事項入力</div>
+      <div><b>④ チャンネルアクセストークン発行</b>：作成したチャンネル →「Messaging API設定」→「チャンネルアクセストークン（長期）」→「発行」</div>
+      <div><b>⑤ ボットをグループ招待</b>：「Messaging API設定」の QRコードで通知先グループへ招待</div>
+      <div><b>⑥ グループIDを自動取得</b>：「Messaging API設定」→「ウェブフックURL」に <code style="background:#f0faf4;padding:1px 6px;border-radius:3px;font-size:11px;">GAS WEB APP URL</code> を設定 → グループ内で誰かがメッセージ送信 → GASがグループIDを自動保存</div>
+      <div><b>⑦ スクリプトプロパティに設定</b>：Apps Script →「プロジェクトの設定」→「スクリプトプロパティ」に追加：</div>
+      <div style="background:#f0faf4;border-radius:6px;padding:6px 10px;margin:4px 0;font-family:monospace;font-size:11px;">
+        <div>LINE_CHANNEL_ACCESS_TOKEN = （④で発行したトークン）</div>
+        <div>LINE_RECIPIENT_ID = （⑥で自動取得されたグループID）</div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;">
+      <button class="match-btn line-btn" onclick="testLineNotification()" style="font-size:12px;">💬 LINE テスト送信</button>
+      <span style="font-size:12px;color:var(--gray-600);" id="line-test-status"></span>
+    </div>
+  </div>
+
+  <!-- EmailJS -->
+  <div class="config-panel blue" style="margin-bottom:1.5rem;">
+    <div class="config-title blue">📧 EmailJS 設定 <span style="font-size:11px;font-weight:400;margin-left:8px;">← emailjs.com で無料登録してIDを取得</span></div>
+    <div class="config-grid-3">
+      <div><div class="config-label blue">PUBLIC KEY</div><input type="text" id="cfg-public-key" class="config-input" placeholder="例: abc123XYZ..."></div>
+      <div><div class="config-label blue">SERVICE ID</div><input type="text" id="cfg-service-id" class="config-input" placeholder="例: service_xxxxxx"></div>
+      <div><div class="config-label blue">TEMPLATE ID</div><input type="text" id="cfg-template-id" class="config-input" placeholder="例: template_xxxxxx"></div>
+    </div>
+  </div>
+
+  <!-- 通知先担当者 -->
+  <div class="config-panel gold" style="margin-bottom:1.5rem;">
+    <div class="config-title gold">👤 通知先担当者リスト（メール）</div>
+    <div id="notif-targets"></div>
+    <button class="match-btn secondary" style="font-size:12px;margin-top:0.5rem;" onclick="addNotifTarget()">＋ 担当者を追加</button>
+  </div>
+
+  <!-- 通知ルール -->
+  <div class="config-panel gray" style="margin-bottom:1.5rem;">
+    <div class="config-title gray">📋 通知ルール</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.8rem;font-size:13px;">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="rule-upload" checked style="accent-color:var(--gold);">データ同期後に自動マッチングして通知</label>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="rule-manual" checked style="accent-color:var(--gold);">手動マッチング実行後にも通知</label>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="rule-register" checked style="accent-color:var(--gold);">新規登録時にマッチング検出したら即通知</label>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="rule-dedup" checked style="accent-color:var(--gold);">同一ペアへの重複通知を防ぐ</label>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="rule-line" checked style="accent-color:#06C755;">高スコア時にLINEにも通知する</label>
+    </div>
+  </div>
+
+  <!-- 通知履歴 -->
+  <div class="config-panel gray">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:0.8rem;">
+      <span style="font-size:13px;font-weight:700;color:var(--navy);">📬 通知送信履歴</span>
+      <span id="history-count" style="background:var(--navy);color:var(--white);font-size:11px;padding:1px 8px;border-radius:100px;">0件</span>
+    </div>
+    <div id="notif-history"><div class="no-match">通知履歴はありません</div></div>
+  </div>
+
+  <div style="margin-top:1.5rem;display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
+    <button class="match-btn" onclick="saveSettings()">💾 設定を保存</button>
+    <button class="match-btn secondary" onclick="testEmail()">📧 テストメール送信</button>
+    <button class="match-btn line-btn" onclick="testLineNotification()">💬 LINE テスト送信</button>
+    <div style="margin-left:auto;display:flex;gap:0.5rem;flex-wrap:wrap;">
+      <button class="match-btn secondary" onclick="exportSettings()" style="font-size:12px;">📤 データ書き出し</button>
+      <button class="match-btn secondary" onclick="importSettings()" style="font-size:12px;">📥 データ読み込み</button>
+    </div>
+  </div>
+</div>
+
+</div><!-- /main-wrap -->
+
+<!-- ADD MODAL -->
+<div id="add-modal" class="modal-overlay hidden" onclick="if(event.target===this)closeModal()">
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="modal-title">買いニーズ登録</h3><button class="modal-close" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="modal-field"><label>氏名<span class="required-mark">*</span></label><input type="text" id="f-name" placeholder="例: 山田 太郎"></div>
+        <div class="modal-field"><label>会社名</label><input type="text" id="f-company" placeholder="例: 株式会社〇〇"></div>
+        <div class="modal-field"><label>連絡先</label><input type="text" id="f-contact" placeholder="電話番号"></div>
+        <div class="modal-field" id="f-role-wrap">
+          <label>取引態様</label>
+          <select id="f-role"><option value="">選択</option><option>売主</option><option>仲介</option></select>
+        </div>
+      </div>
+      <div class="modal-field"><label id="f-area-label">希望エリア<span class="required-mark">*</span></label><input type="text" id="f-area" placeholder="例: 大阪市内全域"></div>
+      <div class="form-grid">
+        <div class="modal-field"><label id="f-budget-label">予算</label><input type="text" id="f-budget" placeholder="例: 5億円"></div>
+        <div class="modal-field">
+          <label>物件種別</label>
+          <select id="f-type">
+            <option value="">選択</option>
+            <option>土地</option><option>一棟マンション</option><option>収益物件</option>
+            <option>収益マンション</option><option>ホテル</option><option>建物</option>
+            <option>中古戸建</option><option>新築戸建</option><option>連棟戸建</option>
+          </select>
+        </div>
+        <div class="modal-field"><label id="f-size-label">希望面積</label><input type="text" id="f-size" placeholder="例: 200坪以上"></div>
+        <div class="modal-field" id="f-land-wrap" style="display:none"><label>土地面積</label><input type="text" id="f-land" placeholder="例: 330㎡"></div>
+      </div>
+      <div class="modal-field" id="f-docurl-wrap" style="display:none">
+        <label>📎 物件資料URL（Google ドライブ等）</label>
+        <input type="text" id="f-docurl" placeholder="https://drive.google.com/...">
+        <div style="font-size:11px;color:var(--gray-400);margin-top:3px;">LINE通知時に資料リンクとして送信されます</div>
+      </div>
+      <div class="modal-field"><label>その他条件・備考</label><textarea id="f-note" placeholder="詳細条件など"></textarea></div>
+    </div>
+    <div class="modal-actions">
+      <button class="match-btn secondary" onclick="closeModal()">キャンセル</button>
+      <button class="match-btn" onclick="saveEntry()">登録する</button>
+    </div>
+  </div>
+</div>
+
+<!-- DEAL MODAL -->
+<div id="deal-modal" class="modal-overlay hidden" onclick="if(event.target===this)closeDealModal()">
+  <div class="modal-box">
+    <div class="modal-head"><h3>成約記録</h3><button class="modal-close" onclick="closeDealModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="modal-field"><label>買主 / 仲介</label><input type="text" id="d-buyer"></div>
+        <div class="modal-field"><label>売主 / 仲介</label><input type="text" id="d-seller"></div>
+      </div>
+      <div class="modal-field"><label>物件名</label><input type="text" id="d-name"></div>
+      <div class="modal-field"><label>所在地</label><input type="text" id="d-location"></div>
+      <div class="modal-field"><label>成約価格</label><input type="text" id="d-price"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="match-btn secondary" onclick="closeDealModal()">キャンセル</button>
+      <button class="match-btn" onclick="saveDeal()">記録する</button>
+    </div>
+  </div>
+</div>
+
+<!-- DETAIL MODAL -->
+<div id="detail-modal" class="modal-overlay hidden" onclick="if(event.target===this)closeDetailModal()">
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="detail-modal-title">詳細</h3><button class="modal-close" onclick="closeDetailModal()">✕</button></div>
+    <div class="modal-body" id="detail-modal-body"></div>
+    <div class="modal-actions">
+      <button class="match-btn danger modal-foot-left" onclick="deleteFromDetail()">🗑 削除</button>
+      <button class="match-btn secondary" onclick="closeDetailModal()">閉じる</button>
+      <button class="match-btn" onclick="editFromDetail()">✏ 編集</button>
+    </div>
+  </div>
+</div>
+
+<!-- MOBILE BOTTOM NAV -->
+<nav class="mobile-nav" id="mobile-nav">
+  <button class="active" onclick="showSection('matching',this)" data-section="matching">
+    <span class="mn-icon">🔍</span>マッチング
+  </button>
+  <button onclick="showSection('buyers',this)" data-section="buyers">
+    <span class="mn-icon">👤</span>買主
+    <span class="mn-badge" id="mn-badge-buyers" style="display:none">0</span>
+  </button>
+  <button onclick="showSection('sellers',this)" data-section="sellers">
+    <span class="mn-icon">🏢</span>売主
+    <span class="mn-badge" id="mn-badge-sellers" style="display:none">0</span>
+  </button>
+  <button onclick="showSection('deals',this)" data-section="deals">
+    <span class="mn-icon">🤝</span>成約
+    <span class="mn-badge" id="mn-badge-deals" style="display:none">0</span>
+  </button>
+  <button onclick="showSection('settings',this)" data-section="settings">
+    <span class="mn-icon">⚙️</span>設定
+  </button>
+</nav>
+
+<div id="toast" class="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
